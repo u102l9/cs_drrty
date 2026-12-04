@@ -25,6 +25,8 @@
 | 登录响应 `data.data` | RC4 加密的 `{"kduss":"..."}`，用设备绑定 keystream 解出 |
 | 上游 SSE | **不是标准 SSE**：「event/id/裸 JSON」三行一组，无 `data:` 前缀、无空行；解析器已同时兼容两种格式，用真实抓包 129 个事件做了回归 |
 | 深度思考 | `thinkEnabled=1` + `reasoningContent` 分片，已支持 |
+| 多轮上下文 | `content` 只发当前句，之前的 user 提问进 `context`（倒序）+ 复用 `sessionId`；修复了「发 3 句却看到 3 条累积重复消息」的 bug，6 轮真实抓包 sign 全复现 |
+| 模型列表 | 抓包实证只有 **3 种模式**，删掉硬加的 5 个伪 ID（含 `deepseek-r1`） |
 
 所以：
 
@@ -77,7 +79,8 @@ cd android && ./gradlew assembleDebug
 
 > ✅ **CI 实测（2026-12-05）**：`windows-exe` 与 `source-zip` 两个 job
 > **已成功** —— PyInstaller 产出 `KdProxy.exe`，smoke test 返回
-> `{"ok":true,...}`，artifact 8.6MB 上传完成；源码包的自测 **30/30 全通过**。
+> `{"ok":true,...}`，artifact 8.6MB 上传完成；源码包的自测全通过
+> （当时 30/30，多轮修复后已扩到 **51/51**）。
 > 本沙盒还实跑过 PyInstaller（12MB Linux 单文件），验证了
 > `/health` / `/v1/models` / 做题台 / API Key 与「exe 同目录
 > `config.json` 覆盖内置配置」。
@@ -127,8 +130,23 @@ curl http://127.0.0.1:8787/v1/chat/completions \
        "messages":[{"role":"user","content":"求解 x²-5x+6=0"}]}'
 ```
 
-`model` 取值：`kuaidui` / `kd-fast`（普通）、`kuaidui-think` / `kd-think`
-（深度思考）、`kuaidui-agent` / `kd-agent`（Agent 模式）。
+`model` **只有 3 个**，全部来自抓包实证（快速对照见 `docs/API.md`）：
+
+| ID | 实际是什么 |
+|---|---|
+| `kuaidui` | `/kdchat/api/ask` + `thinkEnabled=0` |
+| `kuaidui-think` | **同一个接口**，只是 `thinkEnabled=1` |
+| `deepseek-v4-pro` | `/kdchat/agent/ask` + `agentId=100055` 的 Agent 角色 |
+
+第三行的名字来自 `/kdchat/agent/init` 返回的
+`agentName="DeepSeek-V4-pro（免费稳定）"`，是**上游自报的 Agent 名**，
+不是独立模型接口；抓包里它的 `thinkEnabled` 恒为 0。
+`toolType` 全程只有 `normal`，`agentId` 只有空和 `100055`。
+
+旧版列过 7 个 ID，`kd-fast` / `kd-think` / `deepseek-r1` /
+`kuaidui-agent` / `kd-agent` 是凭空硬加的，**已从 `/v1/models` 删除**；
+仅保留内部兼容映射，不对外展示。
+
 深度思考的思维链在流式 `delta.reasoning_content`、非流式
 `message.reasoning_content` 中返回。
 
@@ -247,7 +265,10 @@ Google 下架，`sdkmanager tools` 返回 exit 1。已改为：
 ## 已知限制
 
 - 上游用 `urllib`（HTTP/1.1）；实测 sign 与业务无关，但个别接口若强制 HTTP/2 可能失败。
-- `context` 目前固定 `[]`，多轮历史未拼接（每次请求新建或复用同一个 sessionId）。
+- 多轮已按真实协议实现：`content` 只发当前句、之前的 user 提问进
+  `context`（倒序）、`sessionId` 复用。早期版本把全部历史拼进 `content`
+  会在快对 App 里产生逐轮膨胀的重复消息，已修复
+  （`tests/fixtures_multiturn.json` + 51/51 自测中有精确回归）。
 - `dp-ticket` 是抓包快照，服务端疑似不严格校验；若某天开始校验，需重新抓包热更新。
 - 登录响应解密依赖 76 字节 keystream（明文固定为 `{"kduss":"<64字符>"}`）；
   若服务端改了响应结构，请填 `rc4_key` 或重新推导。

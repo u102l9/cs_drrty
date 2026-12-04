@@ -23,6 +23,7 @@ import threading
 import time
 import traceback
 import urllib.parse
+from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import kdcore
@@ -31,15 +32,119 @@ CFG = {}
 LOCK = threading.RLock()
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
+# OpenAI 兼容客户端通常不会回传我们自定义的 session_id，但每次都会把完整
+# messages 数组发过来。若每轮都新建快对会话，服务端就存不住 assistant 回复，
+# 多轮上下文会丢。这里按「首条 user 消息 + 模型」缓存 sessionId，
+# 让同一对话连续多轮复用同一个快对会话（与 App 行为一致）。
+# 显式传 session_id 时优先使用客户端给的值，不走缓存。
+SESSION_CACHE = OrderedDict()          # key -> (sid, expire_at)
+SESSION_LOCK = threading.RLock()
+SESSION_CACHE_MAX = 256
+SESSION_CACHE_TTL = 1800               # 秒
+
+# ---------------------------------------------------------------- 模型
+# 三份抓包（00:31 / 00:37 / 00:45）实证：快对 AI **没有多个独立模型**，
+# 只有下面 3 种「模式」，全部走同一个 toolType=normal：
+#
+#   1) /kdchat/api/ask  thinkEnabled=0   快对普通
+#   2) /kdchat/api/ask  thinkEnabled=1   快对深度思考（同一接口，只是开关）
+#   3) /kdchat/agent/ask agentId=100055  Agent 角色，/kdchat/agent/init 返回
+#      agentName = "DeepSeek-V4-pro（免费稳定）"、guideText 自称具备深度思考
+#
+# agent 抓包里 thinkEnabled 恒为 0（自我介绍不等于接口开关）。
+# 之前版本列了 7 个 ID，其中 deepseek-r1 / kd-fast / kd-think / kd-agent
+# 都是凭空硬加的，已从对外列表删除；只保留内部兼容映射，不进 /v1/models。
 MODEL_MAP = {
-    "kuaidui": ("home", False),
-    "kd-fast": ("home", False),
-    "kuaidui-think": ("home", True),
-    "kd-think": ("home", True),
-    "deepseek-r1": ("home", True),
-    "kuaidui-agent": ("agent", True),
-    "kd-agent": ("agent", True),
+    "kuaidui":         ("home",  False),
+    "kuaidui-think":   ("home",  True),
+    "deepseek-v4-pro": ("agent", False),
 }
+
+# 旧调用方的兼容别名：**不对外展示**，仅把老 ID 落到真实模式上。
+MODEL_ALIASES = {
+    "kd-fast":       "kuaidui",
+    "kd-think":      "kuaidui-think",
+    "deepseek-r1":   "kuaidui-think",   # 抓包中从未出现，曾误加
+    "kuaidui-agent": "deepseek-v4-pro",
+    "kd-agent":      "deepseek-v4-pro",
+}
+
+# /v1/models 的如实说明：每个 ID 对应哪个接口、哪个开关、名字从哪来。
+MODEL_META = {
+    "kuaidui": {
+        "display_name": "快对 AI",
+        "endpoint": "/kdchat/api/ask", "think_enabled": 0,
+        "source": "ProxyPin12-5_00_45_27 /kdchat/api/ask thinkEnabled=0",
+    },
+    "kuaidui-think": {
+        "display_name": "快对 AI · 深度思考",
+        "endpoint": "/kdchat/api/ask", "think_enabled": 1,
+        "source": "ProxyPin12-5_00_45_27 /kdchat/api/ask thinkEnabled=1",
+        "note": "与普通版是同一接口，仅 thinkEnabled 开关不同，不是独立模型",
+    },
+    "deepseek-v4-pro": {
+        "display_name": "DeepSeek-V4-pro（免费稳定）",
+        "endpoint": "/kdchat/agent/ask", "think_enabled": 0,
+        "agent_id": "100055",
+        "source": "/kdchat/agent/init 的 agentName（上游自报名称）",
+        "note": "这是 agentId=100055 的 Agent 角色，不是独立模型接口；"
+                "抓包中其 thinkEnabled 恒为 0",
+    },
+}
+
+
+# 做题台 /api/ask 每轮只发当前一句，服务端按 sessionId 记住之前的
+# user 提问，才能构造出与 App 一致的 context。
+HISTORY_CACHE = OrderedDict()          # sid -> [user 文本, ...]（正序）
+HISTORY_LOCK = threading.RLock()
+
+
+def _session_key(first: str, model: str, mode: str) -> str:
+    return hashlib.md5((first + "\x00" + model + "\x00" + mode)
+                       .encode("utf-8")).hexdigest()
+
+
+def _session_get(key: str):
+    with SESSION_LOCK:
+        hit = SESSION_CACHE.get(key)
+        if not hit:
+            return None
+        sid, exp = hit
+        if exp < time.time():
+            del SESSION_CACHE[key]
+            return None
+        SESSION_CACHE.move_to_end(key)
+        return sid
+
+
+def _session_put(key: str, sid: str):
+    with SESSION_LOCK:
+        SESSION_CACHE[key] = (sid, time.time() + SESSION_CACHE_TTL)
+        SESSION_CACHE.move_to_end(key)
+        while len(SESSION_CACHE) > SESSION_CACHE_MAX:
+            SESSION_CACHE.popitem(last=False)
+
+
+def _history_for(sid: str) -> list:
+    """返回「本轮之前」的历史 user 提问（正序），并把本轮追加进去。"""
+    with HISTORY_LOCK:
+        return list(HISTORY_CACHE.get(sid, []))
+
+
+def _history_add(sid: str, question: str):
+    q = (question or "").strip()
+    if not q:
+        return
+    with HISTORY_LOCK:
+        HISTORY_CACHE.setdefault(sid, []).append(q)
+        HISTORY_CACHE.move_to_end(sid)
+        while len(HISTORY_CACHE) > SESSION_CACHE_MAX:
+            HISTORY_CACHE.popitem(last=False)
+
+
+def _history_drop(sid: str):
+    with HISTORY_LOCK:
+        HISTORY_CACHE.pop(sid, None)
 
 
 def _consteq(a: str, b: str) -> bool:
@@ -172,9 +277,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/v1/models":
             if not self._require_auth():
                 return
-            return self._json({"object": "list", "data": [
-                {"id": k, "object": "model", "owned_by": "kuaidui",
-                 "think": v[1], "mode": v[0]} for k, v in MODEL_MAP.items()]})
+            data = []
+            for k, (mode, think) in MODEL_MAP.items():
+                item = {"id": k, "object": "model", "owned_by": "kuaidui",
+                        "think": think, "mode": mode}
+                item.update(MODEL_META.get(k, {}))
+                data.append(item)
+            return self._json({"object": "list", "data": data})
         if path == "/api/ask":
             if not self._require_auth():
                 return
@@ -236,8 +345,12 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ 业务
     def _new_session(self):
         cfg = _snapshot()
-        sid = kdcore.create_session(cfg)
-        self._json({"sessionId": sid, "object": "session"})
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        agent = q.get("agent", ["0"])[0] in ("1", "true", "yes")
+        sid = kdcore.create_session(cfg, agent=agent)
+        _history_drop(sid)
+        self._json({"sessionId": sid, "object": "session",
+                    "mode": "agent" if agent else "home"})
 
     def _runtime(self):
         body = self._body()
@@ -260,6 +373,20 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _extract_messages(body: dict):
+        """返回 (current, history)。
+
+        旧实现把 **所有** user 消息用 \\n 拼成一条 content 发给快对。
+        OpenAI 客户端每轮都把完整 messages 发过来，于是上游会话里
+        出现逐轮膨胀的重复消息：
+
+            第1轮 "你好"
+            第2轮 "你好\\n你是谁？"
+            第3轮 "你好\\n你是谁？\\n你能干什么？"
+
+        这正是用户报的 bug。真实协议（00:31 / 00:37 / 00:45 抓包）：
+        content **只放当前最后一句**，之前的 user 提问放进 context 数组。
+        assistant 回复由上游按 sessionId 保存，不放进 context。
+        """
         msgs = body.get("messages") or []
         if not msgs and body.get("prompt"):
             msgs = [{"role": "user", "content": body["prompt"]}]
@@ -270,17 +397,24 @@ class Handler(BaseHTTPRequestHandler):
             c = m.get("content")
             if isinstance(c, list):
                 c = "".join(x.get("text", "") for x in c if isinstance(x, dict))
-            chunks.append(str(c or ""))
-        return "\n".join(chunks).strip()
+            c = str(c or "").strip()
+            if c:
+                chunks.append(c)
+        if not chunks:
+            return "", []
+        return chunks[-1], chunks[:-1]
 
     def _chat(self):
         body = self._body()
         cfg = _snapshot()
-        q = self._extract_messages(body)
+        q, history = self._extract_messages(body)
         if not q:
             return self._json({"error": {"message": "empty messages"}}, 400)
         model = str(body.get("model") or "kuaidui")
-        mode, default_think = MODEL_MAP.get(model, ("home", False))
+        model = MODEL_ALIASES.get(model, model)          # 老 ID 兼容，不对外展示
+        if model not in MODEL_MAP:
+            model = "kuaidui"
+        mode, default_think = MODEL_MAP[model]
         think = bool(body.get("think", default_think))
         search = bool(body.get("search", False))
         stream = bool(body.get("stream", False))
@@ -288,9 +422,19 @@ class Handler(BaseHTTPRequestHandler):
 
         sid = str(body.get("session_id") or body.get("sessionId") or "")
         if not sid:
-            sid = kdcore.create_session(cfg)
+            # 按「首条 user 消息 + model + mode」缓存 sessionId，
+            # 让同一对话连续多轮复用同一个快对会话（与 App 行为一致）。
+            first = history[0] if history else q
+            key = _session_key(first, model, mode)
+            sid = _session_get(key)
+            if not sid:
+                sid = kdcore.create_session(cfg, agent=agent)
+                _session_put(key, sid)
+
+        context = kdcore.build_context(history)
         path, params = kdcore.ask_payload(cfg, sid, q, think=think,
-                                         search=search, agent=agent)
+                                         search=search, agent=agent,
+                                         context=context)
         resp = kdcore.upstream_post(cfg, path, params, stream=True)
 
         cid = "chatcmpl-" + hashlib.md5(
@@ -373,8 +517,14 @@ class Handler(BaseHTTPRequestHandler):
         agent = q.get("agent", ["0"])[0] in ("1", "true", "yes")
         cfg = _snapshot()
         if not sid:
-            sid = kdcore.create_session(cfg)
-        path, params = kdcore.ask_payload(cfg, sid, question, think=think, agent=agent)
+            sid = kdcore.create_session(cfg, agent=agent)
+        # 做题台每轮只发当前一句，这里按 sid 补出之前的历史，
+        # 构造与 App 一致的 context（倒序 user 提问）。
+        prev = _history_for(sid)
+        context = kdcore.build_context(prev)
+        _history_add(sid, question)
+        path, params = kdcore.ask_payload(cfg, sid, question, think=think,
+                                         agent=agent, context=context)
         resp = kdcore.upstream_post(cfg, path, params, stream=True)
         self._sse_start()
         try:

@@ -82,8 +82,8 @@ function setStatus(s){$('status').textContent=s}
 async function newSession(){
   setStatus('正在创建会话…');
   try{
-    const r=await fetch('/v1/session?key='+K(),{method:'POST',
-      headers:{'Authorization':'Bearer '+$('key').value.trim()}});
+    const r=await fetch('/v1/session?key='+K()+'&agent='+($('agent').checked?'1':'0'),
+      {method:'POST',headers:{'Authorization':'Bearer '+$('key').value.trim()}});
     const j=await r.json();
     if(!r.ok) throw new Error(j.error?.message||('HTTP '+r.status));
     sid=j.sessionId; sessionStorage.setItem('kd_sid',sid);
@@ -91,6 +91,10 @@ async function newSession(){
   }catch(e){setStatus('创建会话失败：'+e.message)}
 }
 $('newbtn').onclick=newSession;
+$('agent').addEventListener('change',()=>{
+  sid=''; sessionStorage.removeItem('kd_sid');
+  setStatus('已切换模式，下次提问将新建会话');
+});
 
 function append(o){
   const d=JSON.parse(o); const inner=d.data||{};

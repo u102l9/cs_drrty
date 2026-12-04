@@ -35,29 +35,53 @@ X-API-Key: <api_key>
 
 ## GET /v1/models
 
+**只有 3 个 ID**，全部来自 2026-12-05 三份抓包实证。快对没有多个独立
+模型接口，只有「接口 + 开关 + Agent 角色」三种模式：
+
 ```json
 {"object":"list","data":[
-  {"id":"kuaidui","object":"model","owned_by":"kuaidui","think":false,"mode":"home"},
-  {"id":"kuaidui-think","think":true,"mode":"home"},
-  {"id":"kuaidui-agent","think":true,"mode":"agent"}
+  {"id":"kuaidui","think":false,"mode":"home",
+   "endpoint":"/kdchat/api/ask","think_enabled":0,
+   "display_name":"快对 AI"},
+  {"id":"kuaidui-think","think":true,"mode":"home",
+   "endpoint":"/kdchat/api/ask","think_enabled":1,
+   "display_name":"快对 AI · 深度思考"},
+  {"id":"deepseek-v4-pro","think":false,"mode":"agent",
+   "endpoint":"/kdchat/agent/ask","think_enabled":0,"agent_id":"100055",
+   "display_name":"DeepSeek-V4-pro（免费稳定）"}
 ]}
 ```
 
-可用 model：`kuaidui` / `kd-fast` / `kuaidui-think` / `kd-think` /
-`deepseek-r1` / `kuaidui-agent` / `kd-agent`。
+| ID | 真实来源 |
+|---|---|
+| `kuaidui` | `/kdchat/api/ask`，`thinkEnabled=0` |
+| `kuaidui-think` | **同一个** `/kdchat/api/ask`，只是 `thinkEnabled=1` |
+| `deepseek-v4-pro` | `/kdchat/agent/ask` + `agentId=100055`；名字取自 `/kdchat/agent/init` 返回的 `agentName`，是 **Agent 角色**不是独立模型 |
+
+抓包里 `toolType` 恒为 `normal`，`agentId` 只有 `''` 和 `100055`，
+`thinkEnabled` 只有 0/1；agent 模式下 `thinkEnabled` 恒为 0
+（尽管它的自我介绍写「具备深度思考能力」）。
+
+旧版本曾列出 `kd-fast` / `kd-think` / `deepseek-r1` / `kuaidui-agent` /
+`kd-agent` 共 7 个 ID，其中后 5 个是凭空硬加的，**已从列表删除**。
+为不破坏老调用，它们仍作为内部兼容别名映射到上面的真实模式，
+但不会出现在 `/v1/models` 里。
 
 ---
 
 ## POST /v1/session
 
-新建会话。请求体可为空。
+新建会话。请求体可为空；`?agent=1` 创建 Agent 会话
+（抓包里 agent 的 `/kdchat/api/create` 带 `scene=100055`，home 为 `""`，
+两种会话的 sessionId 不能混用）。
 
 ```json
-{"sessionId":"145411436205","object":"session"}
+{"sessionId":"145411436205","object":"session","mode":"home"}
 ```
 
-把 `sessionId` 传给 `/v1/chat/completions` 可复用同一会话；
-不传时每次自动新建。
+把 `sessionId` 作为 `session_id` 传给 `/v1/chat/completions` 可复用同一会话；
+不传时服务端会按「首条 user 消息 + model + mode」缓存 sessionId，
+让同一对话连续多轮自动复用（与 App 行为一致，TTL 30 分钟）。
 
 ---
 
@@ -77,9 +101,9 @@ X-API-Key: <api_key>
 | 字段 | 说明 |
 |---|---|
 | `model` | 见上；决定 `thinkEnabled` 与 `from/agentId` |
-| `messages` | 取全部 user 消息按顺序拼成问题（也支持 `prompt` 字符串） |
+| `messages` | **最后一条** user 消息作为 `content`；之前的 user 提问按真实协议放进 `context`（倒序）。也支持 `prompt` 字符串 |
 | `stream` | `true` 返回 SSE chunk；`false` 返回完整 JSON |
-| `session_id` | 可选，复用会话 |
+| `session_id` | 可选，显式复用会话；不传则自动按对话缓存复用 |
 | `think` / `search` | 可选，覆盖 model 默认 |
 
 ### 非流式响应
@@ -115,8 +139,35 @@ data: [DONE]
 
 传输用 HTTP/1.1 chunked，结束有终止帧，curl / OpenAI SDK 都能正确读到 EOF。
 
-> 注意：上游快对的 `context` 固定 `[]`，多轮历史不会自动拼接；
-> 需要连续对话时请复用 `session_id`，或由调用方自行把历史拼进 `content`。
+### 多轮上下文（2026-12-05 修正）
+
+早期版本误以为「上游 `context` 固定 `[]`、历史要自己拼进 `content`」，
+这会导致快对 App 里出现逐轮膨胀的重复消息：
+
+```
+第1轮  你好
+第2轮  你好 / 你是谁？
+第3轮  你好 / 你是谁？ / 你能干什么？
+```
+
+三份抓包（00:31 / 00:37 / 00:45）确认真实协议是：
+
+```
+content = "你是谁？"                    ← 只发当前这一句
+context = [{"toolType":"normal","role":"user","content":"你好",
+            "time":1796402615,"intent":[],"isCard":"0"}]
+sessionId = 145413918359             ← 同一会话复用
+```
+
+- `context` 是**之前所有 user 提问**的数组，**倒序**（最新在前），
+  只有 `role=user`；assistant 回复由上游按 `sessionId` 自己保存
+- `time` 是各条消息发出时的秒级时间戳，紧凑 JSON 序列化（无空格），
+  会参与 `sign`
+- 本项目已按此实现：`content` 单条 + `context` 倒序 + `sessionId` 复用
+- 内置做题台 `/api/ask` 每轮只发当前句，服务端按 sid 补出历史
+
+`tests/fixtures_multiturn.json` 是 6 轮真实抓包样本，回归测试验证
+`build_context` 与抓包逐字节一致、且 6 轮 sign（含非空 context）全部复现。
 
 ---
 

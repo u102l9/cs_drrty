@@ -125,6 +125,8 @@ SSE = (
 
 
 class MockUpstream(BaseHTTPRequestHandler):
+    RECORDS = []          # 记录反代发给上游的每一笔 POST，多轮回归要用
+
     def log_message(self, *a):
         pass
 
@@ -137,7 +139,13 @@ class MockUpstream(BaseHTTPRequestHandler):
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
-        self.rfile.read(n)
+        raw = self.rfile.read(n)
+        try:
+            params = dict(urllib.parse.parse_qsl(
+                raw.decode("utf-8"), keep_blank_values=True))
+        except Exception:
+            params = {}
+        self.__class__.RECORDS.append({"path": self.path, "params": params})
         if self.path == "/kdchat/api/create":
             self._send(json.dumps({"errNo": 0, "data": {"sessionId": 145411436205}}).encode())
         elif self.path.endswith("/ask"):
@@ -259,7 +267,16 @@ def test_server(cfg):
     check("无 key 被拒 401", st == 401)
 
     st, body = http(base + "/v1/models", key="test-key-123")
-    check("带 key 通过", st == 200 and len(json.loads(body)["data"]) >= 5)
+    models = json.loads(body).get("data", []) if st == 200 else []
+    ids = [m["id"] for m in models]
+    check("带 key 通过 / 模型只含抓包实证的 3 种模式",
+          st == 200 and ids == ["kuaidui", "kuaidui-think", "deepseek-v4-pro"],
+          str(ids))
+    check("不再硬加 deepseek-r1 / kd-fast 等伪模型",
+          not any(x in ids for x in ("deepseek-r1", "kd-fast", "kd-think",
+                                     "kuaidui-agent", "kd-agent")))
+    check("每个模型如实标注接口与来源",
+          all(m.get("endpoint") and m.get("source") for m in models))
 
     st, body = http(base + "/v1/session", "POST", {}, key="test-key-123")
     check("/v1/session", st == 200 and json.loads(body)["sessionId"] == "145411436205")
@@ -293,6 +310,108 @@ def test_server(cfg):
     srv.shutdown()
 
 
+def test_multiturn(cfg):
+    """[5b] 用户报的 bug：反代发 3 句，快对里却出现逐轮膨胀的重复消息。
+
+    根因是旧版把 messages 里**所有** user 消息用 \\n 拼成一条 content。
+    真实协议：content 只放当前句，之前的 user 提问进 context（倒序）。
+    """
+    print("\n[5b] 多轮上下文（content 单条 / context 倒序 / sessionId 复用）")
+    MT = json.load(open(os.path.join(ROOT, "tests", "fixtures_multiturn.json"),
+                        encoding="utf-8"))
+    probe = dict(cfg)
+    probe["sign"]["md5_key"] = MT["md5_key"]
+
+    # 1) 真实抓包 6 轮（含 4 条非空 context）的 sign 必须全部复现，
+    #    这同时证明 context 的序列化口径与上游完全一致。
+    ok = 0
+    for r in MT["requests"]:
+        p = dict(r["params"])
+        got = p.pop("sign")
+        _, b64 = kdcore.sign_material(p)
+        ok += kdcore.calc_sign(b64, probe) == got
+    check("抓包 6 轮 sign（含非空 context）全部复现",
+          ok == len(MT["requests"]), "%d/%d" % (ok, len(MT["requests"])))
+
+    # 2) build_context 与抓包第 4 轮（context 3 条）逐字节一致
+    home = [r for r in MT["requests"] if r["path"] == "/kdchat/api/ask"]
+    real_ctx = home[3]["params"]["context"]
+    real_items = json.loads(real_ctx)                 # 抓包是倒序
+    hist = [x["content"] for x in reversed(real_items)]   # 还原成正序入参
+    times = [x["time"] for x in reversed(real_items)]
+    mine = kdcore.build_context(hist, times=times)
+    check("build_context 与抓包逐字节一致",
+          mine == real_ctx, mine[:140])
+    d = json.loads(kdcore.build_context(["A", "B", "C"], now=1000))
+    check("默认 context 最新在前、time 递减",
+          [x["content"] for x in d] == ["C", "B", "A"]
+          and [x["time"] for x in d] == [1000, 999, 998])
+
+    # 3) 走真实 HTTP 连发 3 轮，检查反代到底给上游发了什么
+    kdserver.SESSION_CACHE.clear()
+    kdserver.HISTORY_CACHE.clear()
+    MockUpstream.RECORDS.clear()
+    srv = kdserver.make_server({**cfg, "host": "127.0.0.1", "port": 0})
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d" % port
+
+    history = []
+    for cur in ["你好", "你是谁？", "你能干什么？"]:
+        history.append({"role": "user", "content": cur})
+        st, body = http(base + "/v1/chat/completions", "POST",
+                        {"model": "kuaidui", "messages": history},
+                        key="test-key-123")
+        check("第 %d 轮返回 200" % len(history), st == 200, body[:100])
+
+    asks = [r for r in MockUpstream.RECORDS if r["path"].endswith("/ask")]
+    contents = [r["params"].get("content", "") for r in asks]
+    check("上游收到 3 条独立提问（不再是累积文本）",
+          contents == ["你好", "你是谁？", "你能干什么？"], str(contents))
+    check("content 里没有换行拼接", all("\n" not in c for c in contents))
+
+    ctxs = [json.loads(r["params"].get("context", "[]")) for r in asks]
+    check("context 逐轮增长且最新在前",
+          [len(c) for c in ctxs] == [0, 1, 2]
+          and [x["content"] for x in ctxs[2]] == ["你是谁？", "你好"],
+          str([[x["content"] for x in c] for c in ctxs]))
+    check("context 只含 user / 字段齐全",
+          all(x.get("role") == "user" and x.get("toolType") == "normal"
+              and x.get("isCard") == "0" and isinstance(x.get("time"), int)
+              for c in ctxs for x in c))
+    sids = [r["params"].get("sessionId") for r in asks]
+    check("3 轮复用同一个 sessionId", len(set(sids)) == 1, str(sids))
+    creates = [r for r in MockUpstream.RECORDS
+               if r["path"] == "/kdchat/api/create"]
+    check("只创建了 1 次会话", len(creates) == 1, "%d 次" % len(creates))
+
+    # 4) 兼容别名不进列表，但老 ID 仍能落到真实模式
+    st, body = http(base + "/v1/chat/completions", "POST",
+                    {"model": "deepseek-r1",
+                     "messages": [{"role": "user", "content": "旧ID"}]},
+                    key="test-key-123")
+    check("旧伪模型 ID 仍兼容（不报错）", st == 200, body[:100])
+
+    # 5) 内置做题台 /api/ask 每轮只发当前句，服务端按 sid 补出历史
+    MockUpstream.RECORDS.clear()
+    kdserver.HISTORY_CACHE.clear()
+    for cur in ["甲", "乙", "丙"]:
+        u = (base + "/api/ask?key=test-key-123&sessionId=145411436205&q="
+             + urllib.parse.quote(cur))
+        st, _ = http(u)
+        check("做题台第 %d 轮 SSE" % (["甲", "乙", "丙"].index(cur) + 1),
+              st == 200)
+    raw = [r for r in MockUpstream.RECORDS if r["path"].endswith("/ask")]
+    check("做题台 content 单条不累积",
+          [r["params"].get("content") for r in raw] == ["甲", "乙", "丙"],
+          str([r["params"].get("content") for r in raw]))
+    check("做题台 context 倒序累积",
+          [[x["content"] for x in json.loads(r["params"]["context"])]
+           for r in raw] == [[], ["甲"], ["乙", "甲"]])
+
+    srv.shutdown()
+
+
 # ---------------------------------------------------------------- main
 def main():
     print("=" * 60)
@@ -308,6 +427,7 @@ def main():
     test_upstream(cfg)
     test_real_sse()
     test_server(cfg)
+    test_multiturn(cfg)
     mock.shutdown()
     print("\n" + "=" * 60)
     print("  通过 %d / %d" % (len(PASS), len(PASS) + len(FAIL)))

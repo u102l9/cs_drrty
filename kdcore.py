@@ -250,11 +250,68 @@ def upstream_post(cfg: dict, path: str, params: dict, stream: bool = False,
         resp.close()
 
 
-def create_session(cfg: dict) -> str:
+def build_context(history: list, now: int | None = None,
+                  times: list | None = None) -> str:
+    """把「当前提问之前的历史 user 消息」序列化成快对的 context 字段。
+
+    三份抓包（00:31 / 00:37 / 00:45）交叉确认的真实格式：
+
+        content = "你是谁？"                       ← 只发当前这一句
+        context = [{"toolType":"normal","role":"user","content":"你好",
+                    "time":1796402615,"intent":[],"isCard":"0"}]
+
+    第 4 轮（00:45 抓包 16:44:00）的 context 有 3 条，顺序是
+    「最近一次 → 最早一次」**倒序**，time 也严格递减：
+
+        [{"content":"你好","time":1796402633},   ← 第 3 轮 16:43:53
+         {"content":"你是谁？","time":1796402625}, ← 第 2 轮 16:43:45
+         {"content":"你好","time":1796402615}]     ← 第 1 轮 16:43:35
+
+    App 只把**之前的 user 提问**放进 context，assistant 回复由服务端按
+    sessionId 自己保存，所以这里不放 assistant。history 入参按正序
+    （旧→新）传，内部翻成倒序输出。紧凑序列化（无空格）才能与抓包
+    逐字节一致，sign 也才对得上。
+
+    默认没有客户端时间戳，用 now 往前逐秒递推近似；若传 times（与
+    history 等长的秒级时间戳列表），则按真实时间输出，便于用抓包做
+    逐字节回归。
+    """
+    now = int(now if now is not None else time.time())
+    items = []
+    n = len(history)
+    for i, entry in enumerate(history):
+        if isinstance(entry, (tuple, list)) and len(entry) == 2:
+            text, ts = entry
+        else:
+            text = entry
+            ts = times[i] if times and i < len(times) else now - (n - 1 - i)
+        text = str(text or "").strip()
+        if not text:
+            continue
+        items.append({
+            "toolType": "normal",
+            "role": "user",
+            "content": text,
+            "time": int(ts),
+            "intent": [],
+            "isCard": "0",
+        })
+    items.reverse()                          # 抓包实证：最新在前
+    return json.dumps(items, ensure_ascii=False, separators=(",", ":"))
+
+
+def create_session(cfg: dict, agent: bool = False) -> str:
+    """新建快对会话。
+
+    00:37 / 00:45 抓包：home 会话 create 时 scene=""，
+    agent 会话 create 时 scene=agentId（100055）。两者 sessionId
+    不能混用，所以这里按模式带 scene。
+    """
     d = cfg["device"]
+    scene = str(cfg.get("agent_id", "100055")) if agent else ""
     p = build_params(cfg, {
         "appId": d.get("appId", "scancode"), "grade": d.get("grade", "81"),
-        "scene": "", "from": "", "feVc": d.get("feVc", "211"),
+        "scene": scene, "from": "", "feVc": d.get("feVc", "211"),
     })
     txt = upstream_post(cfg, "/kdchat/api/create", p)
     obj = json.loads(txt)
@@ -264,8 +321,20 @@ def create_session(cfg: dict) -> str:
 
 
 def ask_payload(cfg: dict, session_id: str, question: str,
-                think: bool = False, search: bool = False, agent: bool = False):
+                think: bool = False, search: bool = False, agent: bool = False,
+                context: str | list | None = None):
+    """构造 /kdchat/api/ask 参数。
+
+    question 只放**当前这一句**；历史通过 context（JSON 字符串或列表）传，
+    参见 build_context()。context 会参与 sign，由 build_params 统一处理。
+    """
     d = cfg["device"]
+    if context is None:
+        context_str = "[]"
+    elif isinstance(context, str):
+        context_str = context
+    else:
+        context_str = json.dumps(context, ensure_ascii=False, separators=(",", ":"))
     if agent:
         extra = {
             "subjectId": "", "sid": "", "agentId": cfg.get("agent_id", "100055"),
@@ -276,7 +345,7 @@ def ask_payload(cfg: dict, session_id: str, question: str,
             "toolType": "normal", "sessionId": session_id,
             "isHitQueryRewrite": "1", "inputType": "1", "referInfo": "",
             "from": "agent", "scene": cfg.get("agent_id", "100055"),
-            "isKeyPointContent": "0", "context": "[]",
+            "isKeyPointContent": "0", "context": context_str,
             "pagesearchInfo": '{"resType":0,"chatAttachInfo":""}',
         }
         path = "/kdchat/agent/ask"
@@ -290,7 +359,7 @@ def ask_payload(cfg: dict, session_id: str, question: str,
             "toolType": "normal", "sessionId": session_id,
             "isHitQueryRewrite": "1", "inputType": "1", "referInfo": "",
             "from": "home", "scene": "", "isKeyPointContent": "0",
-            "context": "[]",
+            "context": context_str,
         }
         path = "/kdchat/api/ask"
     return path, build_params(cfg, extra)

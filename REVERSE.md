@@ -282,7 +282,98 @@ id: N\n
 
 ---
 
-## 五、登录态快照（已写入 runtime.json）
+## 五、多轮上下文与模型清单（2026-12-05 修正）
+
+### 5.1 用户报的 bug
+
+反代连发 3 句「你好」「你是谁？」「你能干什么？」，
+快对 App 的会话里却出现 3 条**逐轮膨胀**的消息：
+
+```
+你好
+你好 / 你是谁？
+你好 / 你是谁？ / 你能干什么？
+```
+
+### 5.2 根因
+
+旧版 `_extract_messages()` 把 `messages` 里**所有** user 消息用 `\n`
+拼成一条 `content` 发给 `/kdchat/api/ask`，且 `context` 写死 `[]`。
+OpenAI 兼容客户端每轮都会把完整 `messages` 数组发过来，
+于是每一轮都把整个历史重发一遍，上游把它们当成 3 条独立的用户提问
+存进同一个 `sessionId`。`REVERSE.md` 早期「抓包里 context 恒为 `[]`」
+的结论只看了第一轮，是错的。
+
+### 5.3 真实协议（三份抓包交叉验证）
+
+`00:31` / `00:37` / `00:45` 三份 HAR，共 **6 轮 ask**（4 home + 2 agent）：
+
+| 轮次 | `content` | `context`（节选，括号内为 time） |
+|---|---|---|
+| 1 | `你好` | `[]` |
+| 2 | `你是谁？` | `[你好(1796402615)]` |
+| 3 | `你好` | `[你是谁？(1796402625), 你好(1796402615)]` |
+| 4 | `你是谁？` | `[你好(1796402633), 你是谁？(1796402625), 你好(1796402615)]` |
+
+结论：
+
+- **`content` 只放当前这一句**；之前的 user 提问放进 `context`
+- `context` 是**倒序**（最新在前），`time` 严格递减，是各条消息发出时的
+  秒级时间戳
+- 每条固定为
+  `{"toolType":"normal","role":"user","content":"...","time":<int>,"intent":[],"isCard":"0"}`；
+  **只有 `role=user`**，assistant 回复由上游按 `sessionId` 自己保存
+- 紧凑 JSON 序列化（无空格），会参与 `sign`
+- `sessionId` 全程复用同一个（home `145413918359`、agent `145413918885`）
+- `toolType` 恒为 `normal`；用这 6 轮真实 params 复算 `sign`
+  **6/6 全中**，包括 4 条非空 `context`，证明序列化口径完全一致
+
+Agent 会话的 `/kdchat/api/create` 带 `scene=100055`（home 为 `""`），
+两种会话的 sessionId 不能混用。
+
+### 5.4 快对到底有几个"模型"
+
+**没有多个独立模型接口。** 三份抓包里只有 3 种模式：
+
+| 模式 | 接口 | 关键参数 |
+|---|---|---|
+| 快对普通 | `/kdchat/api/ask` | `thinkEnabled=0`, `agentId=""`, `from=home` |
+| 快对深度思考 | **同一个** `/kdchat/api/ask` | `thinkEnabled=1`（仅开关不同） |
+| DeepSeek-V4-pro Agent | `/kdchat/agent/ask` | `agentId=100055`, `from=agent`, `scene=100055` |
+
+第三行的名字来自 `/kdchat/agent/init` 响应：
+
+```json
+{"agentName":"DeepSeek-V4-pro（免费稳定）",
+ "guideText":"我是DeepSeek-V4-pro，具备深度思考能力，免费且稳定，…"}
+```
+
+即**上游自报的 Agent 角色名**，不是独立模型。它自我介绍说"具备深度
+思考能力"，但抓包里 agent 的 `thinkEnabled` **恒为 0**，不能据此硬开。
+`abengine/api/client` 里出现过 `kdAiZhuiWenDeepSeek` 等实验开关，
+`/kdapi/conf/appconfig` 有 `posKey:"AiAgent" txt:"DeepSeek"` 入口，
+但都只是 A/B 与 UI 文案，没有新的模型 ID。
+
+旧版 `/v1/models` 列了 7 个 ID，其中 `kd-fast` / `kd-think` /
+`deepseek-r1` / `kuaidui-agent` / `kd-agent` 是凭空硬加的
+（`deepseek-r1` 大概来自模型自己回答里那句"接入了 DeepSeek R1"）。
+**已全部从对外列表删除**，收敛为 3 个真实 ID；老 ID 仅保留内部
+兼容映射，不进 `/v1/models`。
+
+### 5.5 修复
+
+- `content` 只取最后一条 user 消息；之前的 user 提问经
+  `kdcore.build_context()` 序列化成倒序 `context`
+- `ask_payload()` 的 home 分支不再写死 `[]`，agent 分支沿用
+- `sessionId` 按「首条 user 消息 + model + mode」缓存复用（TTL 30 分钟），
+  显式 `session_id` 优先；`create_session(agent=)` 按模式带 `scene`
+- 内置做题台 `/api/ask` 每轮只发当前句，服务端按 sid 补出历史
+- `tests/fixtures_multiturn.json` 存 6 轮真实抓包，回归验证逐字节
+  `context`、6/6 sign、3 轮 HTTP 无累积、做题台多轮
+
+---
+
+## 六、登录态快照（已写入 runtime.json）
 
 | 项 | 值 |
 |---|---|
@@ -298,7 +389,7 @@ id: N\n
 
 ---
 
-## 六、仍未解决 / 风险
+## 七、仍未解决 / 风险
 
 1. `nativeGetKey` 的**完整离线复现**仍未做（需 APK 签名运行时值或 Unicorn
    全模拟）。但 3.3 的已知明文攻击已让它在功能上不再是阻塞项；
@@ -309,9 +400,10 @@ id: N\n
    响应结构一变就得填 `rc4_key` 或重新推导。
 4. 登录接口可能触发风控 / 验证码 / 短信校验，自动化登录不保证 100% 成功；
    失败时程序保留现有 KDUSS 并继续服务，不会把登录态弄丢。
-5. `context` 多轮格式（抓包里恒为 `[]`），本项目暂只取最后一条 user 消息，
-   可通过 `session_id` 复用会话但不会拼接历史。
-6. 上游协议与登录态随时可能变更；所有 sign / 加密结论均基于
-   2026-12-04 两份抓包验证。
+5. `context` 的 `time` 客户端拿不到真实发出时刻，默认按当前时间往前
+   逐秒递推（格式与倒序正确，值不精确）；若上游拿 `time` 做严格校验，
+   需调用方自行提供时间戳。sign 不受影响（6/6 真实样本已复现）。
+6. 上游协议与登录态随时可能变更；sign / 加密结论基于 2026-12-04
+   两份抓包，多轮与模型结论基于 2026-12-05 三份抓包验证。
 
 仅用于个人协议学习与自用，请遵守快对作业 / 作业帮用户协议。
