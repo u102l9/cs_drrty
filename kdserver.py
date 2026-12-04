@@ -206,10 +206,23 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ 静态页
     def _serve_static(self):
         p = os.path.join(STATIC_DIR, "index.html")
+        body = None
         try:
-            body = open(p, "rb").read()
+            with open(p, "rb") as f:
+                body = f.read()
         except Exception:
-            body = b"<h1>KdProxy</h1><p>static/index.html missing</p>"
+            pass
+        if body is None:
+            # Chaquopy（Android）把 src/main/python 打进 APK assets，
+            # __file__ 不是真实文件系统路径，open() 读不到静态页。
+            # sync_android.py 会把同一份 HTML 生成成 static_page.py 常量，
+            # 这里作为兜底，保证手机上的做题台也能打开。
+            try:
+                from static_page import INDEX_HTML
+                body = INDEX_HTML.encode("utf-8")
+            except Exception:
+                body = (b"<!doctype html><meta charset=utf-8>"
+                        b"<h1>KdProxy</h1><p>static/index.html missing</p>")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

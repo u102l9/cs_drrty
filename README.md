@@ -75,14 +75,17 @@ cd android && ./gradlew assembleDebug
 产物：`android/app/build/outputs/apk/debug/app-debug.apk`。
 需要 Android SDK 34 + JDK 17 + Gradle 8.2（CI 里已配好）。
 
-> ⚠️ **如实说明**：本沙盒是 Linux，没有 Windows 工具链也没有 Android SDK，
-> 因此 **Windows exe / Android apk 二进制未在本地生成**。
-> 但 PyInstaller 已在本机实跑通：产出 12MB Linux 单文件 `KdProxy`，
-> `/health` / `/v1/models` / 做题台 / API Key 全部冒烟通过，并验证了
-> 「exe 同目录 `config.json` 覆盖内置配置」生效。Gradle/Chaquopy 配置与
-> CI 步骤齐全，push 到 GitHub 即可自动产出两个平台的包。
-> Python 层端到端自测 **30/30 通过**（`python tests/test_e2e.py`），
-> 包含 22:52 抓包的原始 15388 字节 SSE 响应回归。
+> ✅ **CI 实测（2026-12-05）**：`windows-exe` 与 `source-zip` 两个 job
+> **已成功** —— PyInstaller 产出 `KdProxy.exe`，smoke test 返回
+> `{"ok":true,...}`，artifact 8.6MB 上传完成；源码包的自测 **30/30 全通过**。
+> 本沙盒还实跑过 PyInstaller（12MB Linux 单文件），验证了
+> `/health` / `/v1/models` / 做题台 / API Key 与「exe 同目录
+> `config.json` 覆盖内置配置」。
+>
+> ⚠️ `android-apk` 首次 CI 挂在 `setup-android@v3` 的默认值
+> `packages: tools platform-tools`（`tools` 包已被 Google 下架），**已修复**；
+> 但本环境没有 Android SDK / JDK 17 / 网络出口，**APK 构建未实跑验证**。
+> 详见 `docs/CI_TROUBLESHOOTING.md`。`release` 已改为不会被单个 job 拖死。
 
 ---
 
@@ -214,7 +217,7 @@ python tools/refresh_from_har.py /path/to/ProxyPin.har
 - `source-zip` → 跑 `tests/test_e2e.py` + 打源码包
 
 push 到 `main` 即产出三个 artifact；打 `v*` tag 会自动创建 Release，
-把 exe / apk / 源码 zip 一起发布。
+把 exe / apk / 源码 zip 里**实际存在**的文件一起发布（缺哪个会在 notes 标注）。
 
 ```bash
 git init && git add . && git commit -m "init"
@@ -222,6 +225,22 @@ git remote add origin https://github.com/<you>/kdproxy.git
 git push -u origin main
 git tag v1.0 && git push origin v1.0     # 触发发版
 ```
+
+### CI 修复记录（2026-12-05）
+
+首次运行的 `android-apk` 挂在 `android-actions/setup-android@v3`：
+它默认 `packages: 'tools platform-tools'`，而 legacy `tools` 包已被
+Google 下架，`sdkmanager tools` 返回 exit 1。已改为：
+
+- 不用该 action，直接用 runner 预装的 `cmdline-tools/latest/bin/sdkmanager`
+  只装 `platforms;android-34` / `build-tools;34.0.0` / `platform-tools`
+- `gradle/actions/setup-gradle@v4` + `gradle-version: 8.2` 取代 apt 老 Gradle
+- `android/app/build.gradle` 对齐 Chaquopy 15.0.1 官方 `chaquopy {}` DSL
+- `release` 用 `always()`，不再被单个失败 job 连带跳过
+
+完整日志分析、根因原文与重跑步骤见 `docs/CI_TROUBLESHOOTING.md`。
+**最小覆盖**：`.github/workflows/build.yml`、`android/app/build.gradle`、
+`kdserver.py`、`sync_android.py`（见随包 `ci-fix-patch.zip`）。
 
 ---
 
@@ -246,7 +265,7 @@ REVERSE.md                           完整逆向结论（含 3.3 已知明文�
 desktop/                             PyInstaller spec + bat
 android/                             Chaquopy 工程
 .github/workflows/build.yml          三平台打包
-docs/                                签名/登录逆向结论 + API 文档
+docs/                                签名/登录逆向结论 + API 文档 + CI 排障
 tests/                               fixtures.json + 原始 SSE 抓包 + 端到端自测
 tools/refresh_from_har.py            一键从新抓包刷新登录态 / 重推 keystream
 tools/get_g.sh 等                    换设备时重取签名密钥（root，纯 sh）

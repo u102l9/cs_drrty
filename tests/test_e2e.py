@@ -250,6 +250,11 @@ def test_server(cfg):
     st, body = http(base + "/health")
     check("/health 免鉴权", st == 200 and json.loads(body)["ok"] is True)
 
+    st, page = http(base + "/")
+    check("做题台首页可访问", st == 200 and "做题台" in page
+          and "static/index.html missing" not in page,
+          "%d 字节" % len(page))
+
     st, _ = http(base + "/v1/models")
     check("无 key 被拒 401", st == 401)
 

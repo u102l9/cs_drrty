@@ -8,6 +8,7 @@ on:
 
 jobs:
   # ---------------------------------------------------------------- Windows exe
+  # 已实测成功：PyInstaller 构建 + /health 冒烟 + 8.6MB artifact 上传
   windows-exe:
     runs-on: windows-latest
     steps:
@@ -24,14 +25,27 @@ jobs:
         run: |
           $p = Start-Process -FilePath "dist/KdProxy.exe" -PassThru -WindowStyle Hidden
           Start-Sleep -Seconds 6
-          try { (Invoke-WebRequest -Uri "http://127.0.0.1:8787/health" -UseBasicParsing).Content }
-          finally { Stop-Process -Id $p.Id -Force }
+          try {
+            $r = Invoke-WebRequest -Uri "http://127.0.0.1:8787/health" -UseBasicParsing
+            $j = $r.Content | ConvertFrom-Json
+            if (-not $j.ok) { throw "health 返回 ok=false" }
+            Write-Output $r.Content
+          } finally { Stop-Process -Id $p.Id -Force }
       - uses: actions/upload-artifact@v4
         with:
           name: KdProxy-Windows-exe
           path: dist/KdProxy.exe
+          if-no-files-found: error
 
   # ---------------------------------------------------------------- Android APK
+  # 2026-12-04 首次 CI 失败点：android-actions/setup-android@v3 默认
+  #   packages: 'tools platform-tools'
+  # 但 legacy `tools` 包已被 Google 从 SDK 仓库下架，sdkmanager 报
+  #   Warning: Failed to find package 'tools' → exit code 1
+  # 导致整个 job（以及依赖它的 release）失败，后续 Gradle 步骤根本没跑。
+  # 修法：不再使用该 action，直接用 ubuntu-latest 镜像预装的
+  #   /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager
+  # 只安装构建真正需要的包；Gradle 交给官方 setup-gradle action。
   android-apk:
     runs-on: ubuntu-latest
     steps:
@@ -43,28 +57,59 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
-      - name: Android SDK packages
-        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - name: Prepare Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SM" ]; then
+            FOUND="$(find "$SDK" -path '*/cmdline-tools/*/bin/sdkmanager' -type f -print -quit)"
+            [ -n "$FOUND" ] || { echo "::error::找不到 sdkmanager，SDK=$SDK"; exit 1; }
+            SM="$FOUND"
+          fi
+          echo "sdkmanager = $SM"
+          echo "ANDROID_HOME=$SDK"       >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK"  >> "$GITHUB_ENV"
+          # 接受许可证（幂等；旧 license 文件存在时 --licenses 会立刻返回）
+          yes | "$SM" --licenses > /dev/null 2>&1 || true
+          # 注意：绝不要写 'tools'，该包已下架；也不要交给 setup-android 的默认输入
+          "$SM" --install "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+          # 不用 `... | head`：set -o pipefail 下 head 提前关管道会触发
+          # SIGPIPE，让本来成功的步骤被误判为失败。
+          echo "Android SDK packages ready."
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.2"     # AGP 8.1.4 要求 Gradle 8.0+；不用 apt 的老 gradle
+
       - name: Sync Python core + config into Android module
         run: python sync_android.py
-      - name: Generate Gradle wrapper
-        working-directory: android
+
+      # setup-gradle 官方对「没有 Gradle Wrapper 的项目」的推荐用法：
+      # 指定 gradle-version 后 gradle 会加入 PATH，直接调用即可，
+      # 不需要 apt 装老版本 gradle，也不需要生成 wrapper。
+      - name: Verify Gradle
+        shell: bash
         run: |
-          if ! command -v gradle >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq gradle
-          fi
-          gradle wrapper --gradle-version 8.2
-          chmod +x gradlew
+          set -euo pipefail
+          command -v gradle || { echo "::error::gradle 未加入 PATH"; exit 1; }
+          gradle --version
+
       - name: Build APK (Chaquopy)
         working-directory: android
-        run: ./gradlew assembleDebug --stacktrace
+        shell: bash
+        run: gradle assembleDebug --no-daemon --stacktrace
+
       - uses: actions/upload-artifact@v4
         with:
           name: KdProxy-Android-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
 
   # ---------------------------------------------------------------- 源码 zip + 测试
+  # 已实测成功：30/30 自测 + artifact 上传
   source-zip:
     runs-on: ubuntu-latest
     steps:
@@ -77,16 +122,20 @@ jobs:
       - name: Package source
         run: |
           zip -r KdProxy-source.zip . \
-            -x '.git/*' '.github/*' '*/__pycache__/*' '*.pyc' \
-               'android/.gradle/*' 'android/build/*' 'android/app/build/*'
+            -x '.git/*' '.github/*' '*/__pycache__/*' '*.pyc' 'runtime.json' \
+               'android/.gradle/*' 'android/build/*' 'android/app/build/*' \
+               'dist/*' 'build/*'
       - uses: actions/upload-artifact@v4
         with:
           name: KdProxy-source-zip
           path: KdProxy-source.zip
+          if-no-files-found: error
 
   # ---------------------------------------------------------------- 发版汇总
+  # always()：即使某个 job 失败（例如 Android 端上游仓库临时不可用），
+  # 也把已成功产出的 exe / 源码发出去，并在 notes 里明确标注缺失项。
   release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/') }}
     needs: [windows-exe, android-apk, source-zip]
     runs-on: ubuntu-latest
     permissions:
@@ -99,10 +148,25 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
         run: |
+          set -euo pipefail
           cd artifacts
-          gh release create "${GITHUB_REF_NAME}" \
-            KdProxy.exe app-debug.apk KdProxy-source.zip \
+          ls -lh
+          files=()
+          missing=()
+          for f in KdProxy.exe app-debug.apk KdProxy-source.zip; do
+            if [ -f "$f" ]; then files+=("$f"); else missing+=("$f"); fi
+          done
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::没有任何可发布的产物"; exit 1
+          fi
+          note="Windows exe / Android APK / 源码包（GitHub Actions 自动构建）"
+          if [ ${#missing[@]} -gt 0 ]; then
+            note="${note} | 本次缺失产物：${missing[*]}（对应 job 失败，请查看该次 Actions 日志）"
+            echo "::warning::缺失产物：${missing[*]}"
+          fi
+          gh release create "${GITHUB_REF_NAME}" "${files[@]}" \
             --title "KdProxy ${GITHUB_REF_NAME}" \
-            --notes "Windows exe / Android APK / 源码包（GitHub Actions 自动构建）" \
+            --notes "$note" \
             --repo "${GITHUB_REPOSITORY}"
