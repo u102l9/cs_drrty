@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+python {
+    buildPython "python3"
+}
+
+android {
+    namespace 'com.yuanbao.kdproxy'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.yuanbao.kdproxy'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+        python {
+            version "3.11"
+            // 纯标准库实现，不需要 pip 安装任何包
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        release { minifyEnabled false }
+    }
+}

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>快对 AI · 做题台</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f1115;color:#e8eaed;font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:880px;margin:0 auto;padding:18px 16px 60px}
+h1{font-size:19px;margin:0 0 4px}
+.sub{color:#8b939e;font-size:12px;margin-bottom:18px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+input,textarea,select,button{background:#191c22;color:#e8eaed;border:1px solid #2b3038;border-radius:8px;padding:9px 11px;font:inherit;outline:none}
+input:focus,textarea:focus{border-color:#4c8bf5}
+textarea{width:100%;min-height:96px;resize:vertical}
+button{cursor:pointer;background:#2b5cd9;border-color:#2b5cd9;font-weight:600}
+button.ghost{background:#191c22;border-color:#2b3038;font-weight:400}
+button:disabled{opacity:.5;cursor:not-allowed}
+label{font-size:12px;color:#8b939e;display:flex;align-items:center;gap:5px}
+.card{background:#16191f;border:1px solid #252a32;border-radius:10px;padding:12px 14px;margin-top:14px;white-space:pre-wrap;word-break:break-word;min-height:60px}
+.card.thought{color:#9aa7bd;border-left:3px solid #5b6b8c;font-size:13px;max-height:260px;overflow:auto}
+.card.answer{border-left:3px solid #2b5cd9}
+.tag{font-size:11px;color:#6f7783;margin:14px 0 4px;letter-spacing:.5px}
+.meta{font-size:11px;color:#6f7783;margin-top:8px}
+code{background:#22262e;padding:1px 5px;border-radius:4px;font-size:12px}
+a{color:#6fa8ff}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>快对 AI · 做题台</h1>
+  <div class="sub">本地端口反代 · 支持深度思考 · 局域网可用</div>
+
+  <div class="row">
+    <input id="key" placeholder="API Key" style="flex:1;min-width:180px">
+    <label><input type="checkbox" id="think"> 深度思考</label>
+    <button class="ghost" onclick="newSession()">新建会话</button>
+  </div>
+  <textarea id="q" placeholder="粘贴题目，Ctrl+Enter 提交"></textarea>
+  <div class="row" style="margin-top:8px">
+    <button id="go" onclick="ask()">提问</button>
+    <span class="meta" id="sid"></span>
+  </div>
+
+  <div class="tag">思考过程（reasoningContent）</div>
+  <div class="card thought" id="thought"></div>
+  <div class="tag">答案</div>
+  <div class="card answer" id="answer"></div>
+
+  <div class="meta" style="margin-top:22px;line-height:2">
+    其它客户端接 OpenAI 兼容接口：<br>
+    Base URL <code>http://&lt;本机IP&gt;:8787/v1</code>　模型
+    <code>kuaidui-deepseek</code> / <code>kuaidui-deepseek-think</code><br>
+    密钥即上方 API Key。刷新登录态用
+    <code>POST /api/runtime</code>，健康检查 <code>/health</code>。
+  </div>
+</div>
+<script>
+let sid = sessionStorage.getItem('sid') || '';
+if(sid) document.getElementById('sid').textContent = '会话: '+sid;
+const KEY = ()=>document.getElementById('key').value.trim() || sessionStorage.getItem('key') || '';
+document.getElementById('key').value = sessionStorage.getItem('key') || '';
+document.getElementById('key').addEventListener('change', e=>sessionStorage.setItem('key',e.target.value.trim()));
+document.getElementById('q').addEventListener('keydown', e=>{ if(e.ctrlKey&&e.key==='Enter') ask(); });
+
+function auth(){ return {'Authorization':'Bearer '+KEY(),'Content-Type':'application/json'}; }
+
+async function newSession(){
+  const r = await fetch('/kdchat/create',{method:'POST',headers:auth()});
+  const j = await r.json();
+  if(j.sessionId){ sid=j.sessionId; sessionStorage.setItem('sid',sid);
+    document.getElementById('sid').textContent='会话: '+sid; }
+  else { document.getElementById('sid').textContent = JSON.stringify(j); }
+}
+
+async function ask(){
+  const q = document.getElementById('q').value.trim(); if(!q) return;
+  const btn=document.getElementById('go'); btn.disabled=true;
+  const A=document.getElementById('answer'), T=document.getElementById('thought');
+  A.textContent=''; T.textContent='';
+  try{
+    if(!sid) await newSession();
+    const body={model: document.getElementById('think').checked?'kuaidui-deepseek-think':'kuaidui-deepseek',
+                messages:[{role:'user',content:q}], stream:true, session_id:sid};
+    const resp=await fetch('/v1/chat/completions',{method:'POST',headers:auth(),body:JSON.stringify(body)});
+    if(!resp.ok){ A.textContent='HTTP '+resp.status+' '+await resp.text(); btn.disabled=false; return; }
+    const reader=resp.body.getReader(), dec=new TextDecoder(); let buf='';
+    while(true){
+      const {done,value}=await reader.read(); if(done) break;
+      buf+=dec.decode(value,{stream:true});
+      let i;
+      while((i=buf.indexOf('\n\n'))>=0){
+        const frame=buf.slice(0,i); buf=buf.slice(i+2);
+        for(const line of frame.split('\n')){
+          if(!line.startsWith('data: ')) continue;
+          const d=line.slice(6); if(d==='[DONE]') continue;
+          try{ const j=JSON.parse(d), dl=j.choices[0].delta;
+            if(dl.reasoning_content) T.textContent+=dl.reasoning_content;
+            if(dl.content) A.textContent+=dl.content;
+            T.scrollTop=T.scrollHeight;
+          }catch(_){}
+        }
+      }
+    }
+  }catch(e){ A.textContent='[错误] '+e.message; }
+  btn.disabled=false;
+}
+</script>
+</body>
+</html>

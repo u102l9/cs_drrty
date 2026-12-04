@@ -1,0 +1,387 @@
+event: response
+id: 1
+{"sessionId":145411436205,"questionId":145411436217,"answerId":145411436218,"contentType":26,"execStrategyId":2463,"questionRecordId":"2771ec41745142fdf135a1048bec2d81","answerRecordId":"50d88aecc3793a445cc823cd2c986bd6","queryIntent":[],"kwIntent":"","isLogin":1,"createTimeStamp":1796395903019,"kdEnableReaskThink":1,"aiGenTag":{"contentProducer":"001191440101MA9Y59E48Y00000","produceID":"scancode_ask_145411436218"}}
+event: msg
+id: 2
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"\\n\"}","seq":1}}
+event: msg
+id: 3
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"用户\",\"reasoningCostTime\":135}","seq":2}}
+event: msg
+id: 4
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"现在\",\"reasoningCostTime\":135}","seq":3}}
+event: msg
+id: 5
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"说\",\"reasoningCostTime\":135}","seq":4}}
+event: msg
+id: 6
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"你\",\"reasoningCostTime\":5740}","seq":5}}
+event: msg
+id: 7
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"好\",\"reasoningCostTime\":5740}","seq":6}}
+event: msg
+id: 8
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"，\",\"reasoningCostTime\":5740}","seq":7}}
+event: msg
+id: 9
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"已经\",\"reasoningCostTime\":5740}","seq":8}}
+event: msg
+id: 10
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"整理\",\"reasoningCostTime\":5767}","seq":9}}
+event: msg
+id: 11
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"好\",\"reasoningCostTime\":5767}","seq":10}}
+event: msg
+id: 12
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"回复\",\"reasoningCostTime\":5767}","seq":11}}
+event: msg
+id: 13
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"话术\",\"reasoningCostTime\":5767}","seq":12}}
+event: msg
+id: 14
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"，\",\"reasoningCostTime\":5823}","seq":13}}
+event: msg
+id: 15
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"会\",\"reasoningCostTime\":5841}","seq":14}}
+event: msg
+id: 16
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"友好\",\"reasoningCostTime\":5841}","seq":15}}
+event: msg
+id: 17
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"回应\",\"reasoningCostTime\":5841}","seq":16}}
+event: msg
+id: 18
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"用户\",\"reasoningCostTime\":5842}","seq":17}}
+event: msg
+id: 19
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"的\",\"reasoningCostTime\":5842}","seq":18}}
+event: msg
+id: 20
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"咨询\",\"reasoningCostTime\":5842}","seq":19}}
+event: msg
+id: 21
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"，\",\"reasoningCostTime\":5842}","seq":20}}
+event: msg
+id: 22
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"同时\",\"reasoningCostTime\":5875}","seq":21}}
+event: msg
+id: 23
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"自然\",\"reasoningCostTime\":5876}","seq":22}}
+event: msg
+id: 24
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"告知\",\"reasoningCostTime\":5876}","seq":23}}
+event: msg
+id: 25
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"用户\",\"reasoningCostTime\":5876}","seq":24}}
+event: msg
+id: 26
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"快\",\"reasoningCostTime\":5900}","seq":25}}
+event: msg
+id: 27
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"对\",\"reasoningCostTime\":5900}","seq":26}}
+event: msg
+id: 28
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"首页\",\"reasoningCostTime\":5900}","seq":27}}
+event: msg
+id: 29
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"左下角\",\"reasoningCostTime\":5900}","seq":28}}
+event: msg
+id: 30
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"新\",\"reasoningCostTime\":5909}","seq":29}}
+event: msg
+id: 31
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"接入\",\"reasoningCostTime\":5909}","seq":30}}
+event: msg
+id: 32
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"了\",\"reasoningCostTime\":5909}","seq":31}}
+event: msg
+id: 33
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"完全\",\"reasoningCostTime\":5909}","seq":32}}
+event: msg
+id: 34
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"免费\",\"reasoningCostTime\":5966}","seq":33}}
+event: msg
+id: 35
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"的\",\"reasoningCostTime\":5966}","seq":34}}
+event: msg
+id: 36
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"Deep\",\"reasoningCostTime\":5966}","seq":35}}
+event: msg
+id: 37
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"Seek\",\"reasoningCostTime\":5966}","seq":36}}
+event: msg
+id: 38
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\" R\",\"reasoningCostTime\":6006}","seq":37}}
+event: msg
+id: 39
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"1\",\"reasoningCostTime\":6006}","seq":38}}
+event: msg
+id: 40
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"开源\",\"reasoningCostTime\":6006}","seq":39}}
+event: msg
+id: 41
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"模型\",\"reasoningCostTime\":6006}","seq":40}}
+event: msg
+id: 42
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"，\",\"reasoningCostTime\":6017}","seq":41}}
+event: msg
+id: 43
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"体验\",\"reasoningCostTime\":6032}","seq":42}}
+event: msg
+id: 44
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"流畅\",\"reasoningCostTime\":6032}","seq":43}}
+event: msg
+id: 45
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"。\",\"reasoningCostTime\":6032}","seq":44}}
+event: msg
+id: 46
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"\",\"reasoningContent\":\"\\n\",\"reasoningCostTime\":6084}","seq":45}}
+event: msg
+id: 47
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"你\"}","seq":46}}
+event: msg
+id: 48
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"好\"}","seq":47}}
+event: msg
+id: 49
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"呀\"}","seq":48}}
+event: msg
+id: 50
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"😊\"}","seq":49}}
+event: msg
+id: 51
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"我\"}","seq":50}}
+event: msg
+id: 52
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"是\"}","seq":51}}
+event: msg
+id: 53
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"快\"}","seq":52}}
+event: msg
+id: 54
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"对\"}","seq":53}}
+event: msg
+id: 55
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"自研\"}","seq":54}}
+event: msg
+id: 56
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"的\"}","seq":55}}
+event: msg
+id: 57
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"AI\"}","seq":56}}
+event: msg
+id: 58
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"小\"}","seq":57}}
+event: msg
+id: 59
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"对\"}","seq":58}}
+event: msg
+id: 60
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"，\"}","seq":59}}
+event: msg
+id: 61
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"不管\"}","seq":60}}
+event: msg
+id: 62
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"是\"}","seq":61}}
+event: msg
+id: 63
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"学习\"}","seq":62}}
+event: msg
+id: 64
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"上\"}","seq":63}}
+event: msg
+id: 65
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"有\"}","seq":64}}
+event: msg
+id: 66
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"疑问\"}","seq":65}}
+event: msg
+id: 67
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"要\"}","seq":66}}
+event: msg
+id: 68
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"找\"}","seq":67}}
+event: msg
+id: 69
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"解题\"}","seq":68}}
+event: msg
+id: 70
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"思路\"}","seq":69}}
+event: msg
+id: 71
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"、\"}","seq":70}}
+event: msg
+id: 72
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"要\"}","seq":71}}
+event: msg
+id: 73
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"整理\"}","seq":72}}
+event: msg
+id: 74
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"学习\"}","seq":73}}
+event: msg
+id: 75
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"资料\"}","seq":74}}
+event: msg
+id: 76
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"，\"}","seq":75}}
+event: msg
+id: 77
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"还是\"}","seq":76}}
+event: msg
+id: 78
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"想\"}","seq":77}}
+event: msg
+id: 79
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"闲聊\"}","seq":78}}
+event: msg
+id: 80
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"唠\"}","seq":79}}
+event: msg
+id: 81
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"点\"}","seq":80}}
+event: msg
+id: 82
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"别的\"}","seq":81}}
+event: msg
+id: 83
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"都\"}","seq":82}}
+event: msg
+id: 84
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"可以\"}","seq":83}}
+event: msg
+id: 85
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"随时\"}","seq":84}}
+event: msg
+id: 86
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"告诉我\"}","seq":85}}
+event: msg
+id: 87
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"~\"}","seq":86}}
+event: msg
+id: 88
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"顺便\"}","seq":87}}
+event: msg
+id: 89
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"跟\"}","seq":88}}
+event: msg
+id: 90
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"你\"}","seq":89}}
+event: msg
+id: 91
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"说\"}","seq":90}}
+event: msg
+id: 92
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"个\"}","seq":91}}
+event: msg
+id: 93
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"好\"}","seq":92}}
+event: msg
+id: 94
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"消息\"}","seq":93}}
+event: msg
+id: 95
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"，\"}","seq":94}}
+event: msg
+id: 96
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"我们\"}","seq":95}}
+event: msg
+id: 97
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"快\"}","seq":96}}
+event: msg
+id: 98
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"对\"}","seq":97}}
+event: msg
+id: 99
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"首页\"}","seq":98}}
+event: msg
+id: 100
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"左下角\"}","seq":99}}
+event: msg
+id: 101
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"现在\"}","seq":100}}
+event: msg
+id: 102
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"新\"}","seq":101}}
+event: msg
+id: 103
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"接入\"}","seq":102}}
+event: msg
+id: 104
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"了\"}","seq":103}}
+event: msg
+id: 105
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"完全\"}","seq":104}}
+event: msg
+id: 106
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"免费\"}","seq":105}}
+event: msg
+id: 107
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"的\"}","seq":106}}
+event: msg
+id: 108
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"Deep\"}","seq":107}}
+event: msg
+id: 109
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"Seek\"}","seq":108}}
+event: msg
+id: 110
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\" R\"}","seq":109}}
+event: msg
+id: 111
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"1\"}","seq":110}}
+event: msg
+id: 112
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"开源\"}","seq":111}}
+event: msg
+id: 113
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"模型\"}","seq":112}}
+event: msg
+id: 114
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"，\"}","seq":113}}
+event: msg
+id: 115
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"用\"}","seq":114}}
+event: msg
+id: 116
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"起来\"}","seq":115}}
+event: msg
+id: 117
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"体验\"}","seq":116}}
+event: msg
+id: 118
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"超\"}","seq":117}}
+event: msg
+id: 119
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"流畅\"}","seq":118}}
+event: msg
+id: 120
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"的\"}","seq":119}}
+event: msg
+id: 121
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"，\"}","seq":120}}
+event: msg
+id: 122
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"感兴趣\"}","seq":121}}
+event: msg
+id: 123
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"也\"}","seq":122}}
+event: msg
+id: 124
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"可以\"}","seq":123}}
+event: msg
+id: 125
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"去\"}","seq":124}}
+event: msg
+id: 126
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"试试\"}","seq":125}}
+event: msg
+id: 127
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"呀\"}","seq":126}}
+event: msg
+id: 128
+{"source":"kw","data":{"contentType":26,"content":"{\"text\":\"。\"}","seq":127}}
+event: close
+id: 129
+<nil>

@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+*.pyo
+dist/
+build/
+runtime.json
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/gradle/wrapper/gradle-wrapper.jar
+android/.idea/
+.idea/
+.vscode/
+.DS_Store
+*.log
+upload.sh

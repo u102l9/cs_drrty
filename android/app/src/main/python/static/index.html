@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>快对 AI · 本地做题台</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f6fa;color:#1f2330;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:820px;margin:0 auto;padding:18px 14px 60px}
+h1{font-size:19px;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+.sub{color:#8a90a0;font-size:12px;margin-bottom:16px}
+.card{background:#fff;border:1px solid #e8eaf0;border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 2px 10px rgba(30,40,80,.04)}
+label{display:block;font-size:12px;color:#6b7280;margin-bottom:6px;font-weight:600}
+input[type=text],input[type=password],textarea,select{width:100%;border:1px solid #dfe3ec;border-radius:9px;padding:10px 12px;font-size:14px;outline:none;background:#fbfcfe;color:#1f2330}
+input:focus,textarea:focus{border-color:#5b7cfa;background:#fff}
+textarea{min-height:96px;resize:vertical;line-height:1.6}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row>*{flex:1;min-width:120px}
+.chk{display:flex;align-items:center;gap:7px;font-size:13px;color:#43495a;flex:0 0 auto;min-width:0}
+.chk input{width:16px;height:16px}
+button{border:0;border-radius:9px;padding:11px 18px;font-size:14px;font-weight:600;cursor:pointer;background:#5b7cfa;color:#fff;flex:0 0 auto}
+button.ghost{background:#eef1fb;color:#4a5fbf}
+button:disabled{opacity:.55;cursor:not-allowed}
+#status{font-size:12px;color:#8a90a0;margin-top:8px;min-height:18px}
+.out{white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.8;min-height:60px}
+.reason{background:#f7f8fc;border-left:3px solid #b9c4ea;border-radius:6px;padding:10px 12px;color:#6a7185;font-size:13px;margin-bottom:12px;max-height:230px;overflow:auto;white-space:pre-wrap}
+.tag{display:inline-block;background:#eef1fb;color:#4a5fbf;border-radius:5px;padding:1px 7px;font-size:11px;margin-bottom:8px}
+.hide{display:none}
+.tip{font-size:12px;color:#98a0b0;margin-top:10px;line-height:1.7}
+code{background:#f0f2f8;border-radius:4px;padding:1px 5px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>⚡ 快对 AI · 本地做题台</h1>
+  <div class="sub">端口反代 · 流式输出 · 支持深度思考</div>
+
+  <div class="card">
+    <label>API Key（服务端 config.json 里设置，留空表示未开启鉴权）</label>
+    <input id="key" type="password" placeholder="例如 kd-xxxxxxxx">
+    <div class="row" style="margin-top:10px">
+      <div class="chk"><input type="checkbox" id="think" checked><span>深度思考</span></div>
+      <div class="chk"><input type="checkbox" id="agent"><span>Agent 模式</span></div>
+      <button class="ghost" id="newbtn">新建会话</button>
+    </div>
+    <div id="status">未连接</div>
+  </div>
+
+  <div class="card">
+    <label>题目 / 问题</label>
+    <textarea id="q" placeholder="粘贴题目，或输入任何问题…"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="askbtn">开始解答</button>
+      <button class="ghost" id="stopbtn" disabled>停止</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <span class="tag">思维链</span>
+    <div id="reason" class="reason hide"></div>
+    <span class="tag">回答</span>
+    <div id="out" class="out"></div>
+  </div>
+
+  <div class="tip">
+    供外部程序调用：<code>POST /v1/chat/completions</code>（OpenAI 兼容，<code>stream</code> 可选）。<br>
+    带鉴权：<code>Authorization: Bearer &lt;API Key&gt;</code> 或 <code>?key=</code>。<br>
+    登录态过期时：<code>POST /v1/login</code> 或 <code>POST /v1/runtime</code> 热更新。
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+$('key').value=localStorage.getItem('kd_key')||'';
+let sid=sessionStorage.getItem('kd_sid')||'', es=null;
+
+$('key').addEventListener('change',()=>localStorage.setItem('kd_key',$('key').value.trim()));
+function K(){return encodeURIComponent($('key').value.trim())}
+function setStatus(s){$('status').textContent=s}
+
+async function newSession(){
+  setStatus('正在创建会话…');
+  try{
+    const r=await fetch('/v1/session?key='+K(),{method:'POST',
+      headers:{'Authorization':'Bearer '+$('key').value.trim()}});
+    const j=await r.json();
+    if(!r.ok) throw new Error(j.error?.message||('HTTP '+r.status));
+    sid=j.sessionId; sessionStorage.setItem('kd_sid',sid);
+    setStatus('会话 '+sid);
+  }catch(e){setStatus('创建会话失败：'+e.message)}
+}
+$('newbtn').onclick=newSession;
+
+function append(o){
+  const d=JSON.parse(o); const inner=d.data||{};
+  let c=inner.content; if(!c)return;
+  try{c=JSON.parse(c)}catch(_){return}
+  if(c.reasoningContent){
+    const r=$('reason'); r.classList.remove('hide');
+    r.textContent+=c.reasoningContent; r.scrollTop=r.scrollHeight;
+  }
+  if(c.text){ $('out').textContent+=c.text; }
+}
+
+function ask(){
+  const q=$('q').value.trim(); if(!q)return;
+  $('out').textContent=''; $('reason').textContent=''; $('reason').classList.add('hide');
+  $('askbtn').disabled=true; $('stopbtn').disabled=false;
+  const go=async()=>{
+    if(!sid) await newSession();
+    const u='/api/ask?key='+K()+'&sessionId='+encodeURIComponent(sid)
+      +'&q='+encodeURIComponent(q)
+      +'&think='+($('think').checked?'1':'0')
+      +'&agent='+($('agent').checked?'1':'0');
+    es=new EventSource(u); setStatus('回答中…');
+    es.addEventListener('msg',e=>{try{append(e.data)}catch(_){}});
+    es.addEventListener('message',e=>{try{append(e.data)}catch(_){}});
+    es.addEventListener('error',e=>{
+      try{$('out').textContent+='\n[上游错误] '+e.data}catch(_){}
+      setStatus('出错'); done();
+    });
+    es.addEventListener('close',()=>{setStatus('完成');done()});
+    es.onerror=()=>{if(!$('out').textContent)setStatus('连接中断，检查 API Key / 登录态');done()};
+  };
+  go();
+}
+function done(){$('askbtn').disabled=false;$('stopbtn').disabled=true;if(es){es.close();es=null}}
+$('askbtn').onclick=ask;
+$('stopbtn').onclick=()=>{setStatus('已停止');done()};
+$('q').addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter')ask()});
+if(sid)setStatus('会话 '+sid+'（缓存）');
+</script>
+</body>
+</html>

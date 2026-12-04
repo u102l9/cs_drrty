@@ -1,0 +1,108 @@
+name: build
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  # ---------------------------------------------------------------- Windows exe
+  windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pyinstaller
+      - name: Build exe
+        run: python -m PyInstaller --clean --noconfirm desktop/KdProxy.spec
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist/KdProxy.exe" -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 6
+          try { (Invoke-WebRequest -Uri "http://127.0.0.1:8787/health" -UseBasicParsing).Content }
+          finally { Stop-Process -Id $p.Id -Force }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KdProxy-Windows-exe
+          path: dist/KdProxy.exe
+
+  # ---------------------------------------------------------------- Android APK
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Android SDK packages
+        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+      - name: Sync Python core + config into Android module
+        run: python sync_android.py
+      - name: Generate Gradle wrapper
+        working-directory: android
+        run: |
+          if ! command -v gradle >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq gradle
+          fi
+          gradle wrapper --gradle-version 8.2
+          chmod +x gradlew
+      - name: Build APK (Chaquopy)
+        working-directory: android
+        run: ./gradlew assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KdProxy-Android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  # ---------------------------------------------------------------- 源码 zip + 测试
+  source-zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run self-tests
+        run: python tests/test_e2e.py
+      - name: Package source
+        run: |
+          zip -r KdProxy-source.zip . \
+            -x '.git/*' '.github/*' '*/__pycache__/*' '*.pyc' \
+               'android/.gradle/*' 'android/build/*' 'android/app/build/*'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KdProxy-source-zip
+          path: KdProxy-source.zip
+
+  # ---------------------------------------------------------------- 发版汇总
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [windows-exe, android-apk, source-zip]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: artifacts
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd artifacts
+          gh release create "${GITHUB_REF_NAME}" \
+            KdProxy.exe app-debug.apk KdProxy-source.zip \
+            --title "KdProxy ${GITHUB_REF_NAME}" \
+            --notes "Windows exe / Android APK / 源码包（GitHub Actions 自动构建）" \
+            --repo "${GITHUB_REPOSITORY}"
